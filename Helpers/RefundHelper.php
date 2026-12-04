@@ -165,7 +165,7 @@ class RefundHelper
 
         $payload = [
             'client_id' => (string)$cid,
-            'timestamp_micros' => (string)microtime(true) * 1000000,
+            'timestamp_micros' => (string)(int)(microtime(true) * 1000000),
             'non_personalized_ads' => false,
             'events' => [
                 [
