@@ -22,6 +22,9 @@ use Okay\Modules\Sviat\Analytics\Orders\OrderAnalyticsStatus;
 
 class FrontExtender implements ExtensionInterface
 {
+    /** item_list_name товарів блоку Sviat/BundleDeals; analytics.js ставить ту саму назву. */
+    public const string BUNDLE_DEALS_LIST = 'Разом дешевше';
+
     private readonly ?string $clientId;
     private readonly ?string $sessionId;
     private readonly string $route_name;
@@ -103,6 +106,19 @@ class FrontExtender implements ExtensionInterface
             $this->extendProductsJsVar($wishlist->products, 'Wishlist');
         } else if (!empty($wishlist->products) && in_array($this->route_name, ['user', 'user_favorites', 'user_browsed'])) {
             $this->extendProductsJsVar($wishlist->products, 'User Wishlist');
+        }
+    }
+
+    /**
+     * Queue на BundleOffersHelper::forProduct (Sviat/BundleDeals): товари блоку «Разом дешевше».
+     * Без них add_to_cart з кнопки «Купити разом» не знайшов би кандидата в okay.products.
+     *
+     * @param mixed $bundle {offers}
+     */
+    public function addBundleDealsList($bundle): void
+    {
+        if (is_array($bundle) && !empty($bundle['offers'])) {
+            $this->extendProductsJsVar(array_values($bundle['offers']), self::BUNDLE_DEALS_LIST);
         }
     }
 
