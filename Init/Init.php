@@ -22,6 +22,7 @@ use Okay\Helpers\UserHelper;
 use Okay\Modules\Sviat\Analytics\Extenders\BackendExtender;
 use Okay\Modules\Sviat\Analytics\Extenders\FrontExtender;
 use Okay\Modules\Sviat\Analytics\Helpers\AnalyticsHelper;
+use Okay\Modules\Sviat\BundleDeals\Helpers\BundleOffersHelper;
 use Okay\Requests\CartRequest;
 
 class Init extends AbstractInit
@@ -50,6 +51,17 @@ class Init extends AbstractInit
         $this->migrateEntityField(OrdersEntity::class, new EntityField('sid')->setTypeVarchar(100));
         $this->migrateEntityField(OrdersEntity::class, new EntityField('analytics_sent')->setTypeTinyInt(1, false)->setDefault(0));
         $this->migrateEntityField(OrdersEntity::class, new EntityField('analytics_refund')->setTypeVarchar(255));
+    }
+
+    /** Sviat/BundleDeals необов'язковий: без нього ланки немає. */
+    private function registerBundleDealsList(): void
+    {
+        if (class_exists(BundleOffersHelper::class)) {
+            $this->registerQueueExtension(
+                [BundleOffersHelper::class, 'forProduct'],
+                [FrontExtender::class, 'addBundleDealsList']
+            );
+        }
     }
 
     public function init(): void
@@ -94,6 +106,8 @@ class Init extends AbstractInit
             [ProductsHelper::class, 'getList'],
             [FrontExtender::class, 'addProductList']
         );
+
+        $this->registerBundleDealsList();
 
         $this->registerQueueExtension(
             [BrowsedProducts::class, 'get'],

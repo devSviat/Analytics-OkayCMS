@@ -217,6 +217,13 @@ function analyticsRequestParams(settings) {
     return params;
 }
 
+/* «Купити разом» модуля Sviat/BundleDeals шле звичайний add_citem з полем sviat_bundle_main:
+   так додавання з блоку відрізняється від кнопки «Купити» того самого товару.
+   Назва списку — FrontExtender::BUNDLE_DEALS_LIST. */
+const BUNDLE_DEALS_LIST = 'Разом дешевше';
+const BUNDLE_DEALS_REQUEST_KEY = 'sviat_bundle_main';
+const BUNDLE_DEALS_PRICE_KEY = 'sviat_bundle_price';
+
 $(document).ajaxSuccess(function (event, xhr, settings, data) {
     const params = analyticsRequestParams(settings);
     const action = params.get('action');
@@ -226,12 +233,34 @@ $(document).ajaxSuccess(function (event, xhr, settings, data) {
         okay.products = data.products;
     } else if (action === 'add_item' || action === 'add_citem') {
         const varId = params.get('variant_id');
-        const qty = parseInt(params.get('amount'));
+        const fromBundle = params.has(BUNDLE_DEALS_REQUEST_KEY);
+        // Розпроданого варіанта в кошику немає: ядро не додало його або BundleDeals вийняв; про це каже відповідь.
+        if (fromBundle && data && data.sviat_bundle_in_cart === false)
+            return;
+        // BundleDeals каже, на скільки штук кошик справді зріс: наявну позицію ядро може й не змінити.
+        const added = fromBundle && data ? data.sviat_bundle_added : undefined;
+        if (added !== undefined && !(added > 0))
+            return;
+        const qty = added !== undefined ? parseInt(added) : parseInt(params.get('amount'));
+        const hasVariant = p => p.variants && Object.keys(p.variants).some(v => v == varId);
+        const bundleEntry = fromBundle ? (okay.products || []).find(p => hasVariant(p) && p.item_list_name === BUNDLE_DEALS_LIST) : null;
+        // Основного товару в списку блоку немає: позиції в ньому він не має, лише назву списку.
+        let list = null;
+        if (fromBundle) {
+            list = {item_list_name: BUNDLE_DEALS_LIST, index: bundleEntry ? bundleEntry.index : undefined};
+            // Ціна — та, яку справді дав кошик (BundleDeals кладе її у відповідь): знижку набору він міг
+            // і не дати. Запис спільний з «Купити», тому ціну в ньому не міняємо.
+            if (bundleEntry && data && data[BUNDLE_DEALS_PRICE_KEY] !== undefined && bundleEntry.variants[varId]) {
+                const bundlePrice = parseFloat(data[BUNDLE_DEALS_PRICE_KEY]);
+                list.price = bundlePrice;
+                list.discount = Math.round((parseFloat(bundleEntry.variants[varId].price) - bundlePrice) * 100) / 100;
+            }
+        }
         if (okay.purchases[varId]) {
             okay.purchases[varId].quantity += qty;
-            analyticsChangedCart(okay.purchases[varId], varId, qty);
+            analyticsChangedCart(okay.purchases[varId], varId, qty, list);
         } else {
-            const added = (okay.products || []).find(p => p.variants && Object.keys(p.variants).some(v => v == varId));
+            const added = bundleEntry || (okay.products || []).find(hasVariant);
             if (!added)
                 return;
             added.item_id = varId;
@@ -239,7 +268,7 @@ $(document).ajaxSuccess(function (event, xhr, settings, data) {
             added.price = parseFloat(added.variants[varId].price);
             added.item_variant = added.variants[varId].name;
             okay.purchases[String(varId)] = added;
-            analyticsChangedCart(added, varId, qty);
+            analyticsChangedCart(added, varId, qty, list);
         }
     } else if (action === 'update_item' || action === 'update_citem') {
         const varId = params.get('variant_id');
@@ -263,11 +292,12 @@ $(document).ajaxSuccess(function (event, xhr, settings, data) {
 });
 
 /* ADD_TO_CART, REMOVE_FROM_CART */
-function analyticsChangedCart(item, variantId, qty) {
+function analyticsChangedCart(item, variantId, qty, list) {
     if (!ga4_analytics || !qty)
         return;
+    const listed = list || item;
     const quantity = Math.abs(qty);
-    const price = parseFloat(item.price);
+    const price = parseFloat(list && list.price !== undefined ? list.price : item.price);
     dataLayer.push({ecommerce: undefined});
     dataLayer.push({
         event: qty < 0 ? 'remove_from_cart' : 'add_to_cart',
@@ -283,7 +313,9 @@ function analyticsChangedCart(item, variantId, qty) {
                 item_brand: item.item_brand,
                 item_category: item.item_category,
                 quantity: quantity,
-                ...(item.item_list_name ? {item_list_name: item.item_list_name, index: item.index} : {})
+                ...(list && list.discount > 0 ? {discount: list.discount} : {}),
+                ...(listed.item_list_name ? {item_list_name: listed.item_list_name} : {}),
+                ...(listed.item_list_name && listed.index !== undefined ? {index: listed.index} : {})
             }]
         }
     });
